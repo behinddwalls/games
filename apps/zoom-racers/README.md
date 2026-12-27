@@ -5,6 +5,7 @@ Three laps against five rivals, on three tracks.
 - **Kids:** the car drives itself and can't leave the road. Touch the left or right side to steer.
 - **Normal and Pro:** gas, brake and boost. Brake while turning to drift, which fills the boost meter.
 - Stars fill the boost meter too, and blue arrows on the road give a free boost.
+- The first race in each kind of driving starts with a short tour. The ? button shows it again.
 - On a computer: arrow keys or WASD, space to boost, P to pause.
 
 ## Code

@@ -49,8 +49,8 @@ function releaseAll() {
 }
 
 function showControls() {
-  for (const [name, set] of Object.entries(held)) $(name).classList.toggle('on', set.size > 0);
-  const steer = [...steering.values()].pop() || 0;
+  const { steer, ...pedals } = readInput();
+  for (const name of Object.keys(held)) $(name).classList.toggle('on', pedals[name]);
   $('left').classList.toggle('on', steer < -0.15);
   $('right').classList.toggle('on', steer > 0.15);
 }
@@ -72,6 +72,7 @@ function setupControls() {
     else if (settings.difficulty === 'kids' || e.target.closest('#steer')) steering.set(e.pointerId, steerFrom(e));
     // Keep getting this finger's moves, wherever it slides.
     try { controls.setPointerCapture(e.pointerId); } catch { /* already lifted */ }
+    if (e.pointerType === 'touch') setInput('touch');
     showControls();
   });
   controls.addEventListener('pointermove', (e) => {
@@ -88,18 +89,95 @@ function setupControls() {
   }
   const driving = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD'];
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'Escape' || e.code === 'KeyP') {
-      if (screen === 'race') pause(); else if (screen === 'pause') show('race');
-    } else if (screen === 'race' && driving.includes(e.code)) {
+    if (screen === 'tour' && (e.code === 'Escape' || e.code === 'Enter')) {
       e.preventDefault();
+      if (e.code === 'Escape') endTour(); else if (!e.repeat) nextTourStep();
+    } else if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (screen === 'race') pause(); else if (screen === 'pause') show('race');
+    } else if ((screen === 'race' || screen === 'tour') && driving.includes(e.code)) {
+      e.preventDefault();
+      setInput('keys');
       keys.add(e.code);
+      showControls();
     }
   });
-  window.addEventListener('keyup', (e) => keys.delete(e.code));
+  window.addEventListener('keyup', (e) => { keys.delete(e.code); showControls(); });
   // Stop Safari from zooming or showing its menus while playing.
   for (const type of ['gesturestart', 'contextmenu', 'dblclick']) {
     document.addEventListener(type, (e) => e.preventDefault());
   }
+}
+
+// --- First-time tour ---
+
+const isKids = () => settings.difficulty === 'kids';
+const usesKeys = () => document.body.dataset.input === 'keys';
+const tourKey = () => (isKids() ? 'tour.kids' : 'tour.drive');
+// Each step lights up one control. Trying it, or tapping Next, moves on.
+const STEPS = {
+  steer: {
+    title: 'Steer', tried: (input) => Math.abs(input.steer) > 0.5,
+    text: () => (usesKeys() ? 'Press ◀ or ▶ to steer.' : isKids() ? 'Touch the left or right side to steer.' : 'Hold an arrow to steer. Slide your thumb for gentle turns.')
+      + (isKids() ? ' The car drives itself!' : ''),
+  },
+  gas: { title: 'Go!', tried: (input) => input.gas, text: () => (usesKeys() ? 'Hold ▲ to drive.' : 'Hold GAS to drive.') },
+  brake: {
+    title: 'Brake and drift', tried: (input) => input.brake,
+    text: () => `${usesKeys() ? 'Press ▼' : 'Press BRAKE'} to slow down. Do it while turning to drift, which fills your boost.`,
+  },
+  boost: {
+    title: 'Boost', tried: (input) => input.boost,
+    text: () => `${usesKeys() ? 'Hold the space bar' : 'Hold BOOST'} for extra speed. Collect stars to fill it up.`,
+  },
+};
+let tour = null;
+
+function startTour(then, lastLabel) {
+  tour = { steps: isKids() ? ['steer', 'boost'] : ['steer', 'gas', 'brake', 'boost'], at: 0, doneFor: 0, then, lastLabel };
+  show('tour');
+  showTourStep();
+}
+
+function showTourStep() {
+  for (const el of document.querySelectorAll('.spot')) el.classList.remove('spot', 'done');
+  if (!tour) return;
+  const id = tour.steps[tour.at];
+  $(id).classList.add('spot');
+  $('tour-title').textContent = STEPS[id].title;
+  $('tour-text').textContent = STEPS[id].text();
+  $('tour-next').textContent = tour.at < tour.steps.length - 1 ? 'Next' : tour.lastLabel;
+}
+
+function nextTourStep() {
+  if (!tour) return;
+  tour.at++;
+  tour.doneFor = 0;
+  if (tour.at < tour.steps.length) showTourStep(); else endTour();
+}
+
+function endTour() {
+  if (!tour) return;
+  const { then } = tour;
+  tour = null;
+  showTourStep();
+  store.set(tourKey(), true);
+  then();
+}
+
+/** Lets the player see the button light up before the next step comes. */
+function updateTour(dt, input) {
+  const id = tour.steps[tour.at];
+  if (tour.doneFor === 0 && !STEPS[id].tried(input)) return;
+  if (tour.doneFor === 0) { $(id).classList.add('done'); audio.play({ type: 'star' }); }
+  tour.doneFor += dt;
+  if (tour.doneFor > 0.7) nextTourStep();
+}
+
+/** Shows key names or touch hints, whichever the player is using. */
+function setInput(kind) {
+  if (document.body.dataset.input === kind) return;
+  document.body.dataset.input = kind;
+  if (tour) showTourStep();
 }
 
 // --- Screens ---
@@ -107,6 +185,7 @@ function setupControls() {
 function show(next) {
   screen = next;
   document.body.dataset.screen = next;
+  document.activeElement?.blur(); // so that space means boost, not the last button
   if (next !== 'race') releaseAll();
 }
 
@@ -120,6 +199,13 @@ function newRace() {
   view.setRace(sim, settings.color);
   document.body.dataset.difficulty = settings.difficulty;
   drawMapBase();
+}
+
+/** Starts a race, after the tour if this kind of driving is new to the player. */
+function play() {
+  if (store.get(tourKey(), false)) { startRace(); return; }
+  newRace();
+  startTour(startRace, 'Race!');
 }
 
 function startRace() {
@@ -188,7 +274,10 @@ function setupMenus() {
     if (e.target.closest('button')) audio.play({ type: 'tap' });
   });
   document.addEventListener('pointerup', () => audio.unlock());
-  $('start').addEventListener('click', startRace);
+  $('start').addEventListener('click', play);
+  $('help').addEventListener('click', () => startTour(() => show('menu'), 'Done'));
+  $('tour-next').addEventListener('click', nextTourStep);
+  $('tour-skip').addEventListener('click', endTour);
   $('again').addEventListener('click', startRace);
   $('restart').addEventListener('click', startRace);
   $('resume').addEventListener('click', () => show('race'));
@@ -278,6 +367,7 @@ function step(dt, input = readInput()) {
   const moving = screen === 'race' || screen === 'results';
   if (moving) handle(sim.advance(dt, input));
   if (screen === 'race') updateHud();
+  if (screen === 'tour') updateTour(dt, input);
   audio.drive({
     on: screen === 'race', speed: speedOf(sim.player), gas: input.gas || settings.difficulty === 'kids',
     boosting: sim.isBoosting, drifting: sim.isDrifting, offRoad: sim.offRoad,
@@ -301,6 +391,7 @@ function main() {
     if (document.hidden) { pause(); audio.ctx?.suspend(); } else audio.ctx?.resume().catch(() => {});
   });
   window.addEventListener('blur', releaseAll);
+  setInput(matchMedia('(hover: hover) and (pointer: fine)').matches ? 'keys' : 'touch');
   show('menu');
 
   let last = performance.now();
