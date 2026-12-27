@@ -1,0 +1,31 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("//tool/webgame:defs.bzl", "web_game")
+
+web_game(
+    name = "zoom-racers",
+    srcs = glob(["web/**"]),
+    libs = {
+        "@three//:LICENSE": "vendor/THREE-LICENSE.txt",
+        "@three//:build/three.core.js": "vendor/three.core.js",
+        "@three//:build/three.module.js": "vendor/three.module.js",
+    },
+    visibility = ["//site:__pkg__"],
+)
+
+js_library(
+    name = "rules",
+    srcs = [
+        "web/js/sim.js",
+        "web/js/track.js",
+    ],
+)
+
+js_test(
+    name = "sim_test",
+    size = "small",
+    data = [
+        ":rules",
+        "//:package_json",
+    ],
+    entry_point = "tests/sim_test.js",
+)

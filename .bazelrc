@@ -1,0 +1,7 @@
+common --disk_cache=~/.cache/bazel-disk-cache
+common --repository_cache=~/.cache/bazel-repo-cache
+
+# Run actions and tests with a fixed environment, so results don't depend on the machine.
+common --incompatible_strict_action_env
+
+test --test_output=errors

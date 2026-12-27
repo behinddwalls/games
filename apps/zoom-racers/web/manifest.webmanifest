@@ -1,0 +1,16 @@
+{
+  "name": "Zoom Racers",
+  "short_name": "Zoom Racers",
+  "description": "A 3D car racing game for kids and grown-ups. Plays offline.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#14162b",
+  "theme_color": "#14162b",
+  "icons": [
+    { "src": "./icons/icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

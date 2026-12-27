@@ -1,0 +1,10 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary")
+
+js_binary(
+    name = "pack",
+    data = ["//:package_json"],
+    entry_point = "pack.js",
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["serve.js", "sw.template.js"])

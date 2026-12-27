@@ -1,0 +1,10 @@
+load("//tool/webgame:defs.bzl", "web_site")
+
+# Everything that gets published. Add each new game here and to index.html.
+web_site(
+    name = "site",
+    games = {
+        "//apps/zoom-racers": "zoom-racers",
+    },
+    index = "index.html",
+)
