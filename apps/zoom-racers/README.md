@@ -13,6 +13,7 @@ Three laps against five rivals, on three tracks.
 - `web/js/track.js`: the circuits. Each is a list of points that the road runs through.
 - `web/js/sim.js`: all the rules, with no graphics, so `sim_test` can run whole races.
 - `web/js/scene.js`: everything that is drawn, made in code with three.js.
+- `web/js/cars.js`: the vehicles, each built from a few measurements. The brands are made up.
 - `web/js/audio.js`: sounds, also made in code.
 - `web/js/main.js`: menus, controls and the main loop.
 

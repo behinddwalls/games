@@ -20,7 +20,7 @@ To play on a phone that is on the same Wi-Fi, start the server with `HOST=0.0.0.
 command, and open your computer's address on the phone. Installing for offline play needs the
 published site.
 
-Every push to `main` runs the tests and publishes the site. `tool/publish.sh` does it by hand.
+Every push to `main` runs the tests and publishes the site to GitHub Pages.
 
 ## Layout
 

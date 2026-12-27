@@ -2,6 +2,7 @@
 import { Track, TRACKS, clamp } from './track.js';
 import { RaceSim, DIFFICULTIES, LAPS, RIVALS, noInput, speedOf } from './sim.js';
 import { GameView, CAR_COLORS } from './scene.js';
+import { VEHICLES } from './cars.js';
 import { GameAudio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,6 +15,7 @@ const settings = {
   track: oneOf(store.get('track'), Object.keys(TRACKS)),
   difficulty: oneOf(store.get('difficulty'), Object.keys(DIFFICULTIES)),
   color: oneOf(store.get('color'), CAR_COLORS),
+  vehicle: oneOf(store.get('vehicle'), Object.keys(VEHICLES)),
   muted: store.get('muted', false) === true,
 };
 const formatTime = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -196,7 +198,7 @@ function pause() {
 function newRace() {
   if (track?.id !== settings.track) track = new Track(settings.track);
   sim = new RaceSim(track, settings.difficulty);
-  view.setRace(sim, settings.color);
+  view.setRace(sim, settings.color, settings.vehicle);
   document.body.dataset.difficulty = settings.difficulty;
   drawMapBase();
 }
@@ -268,6 +270,20 @@ function setupMenus() {
     b.style.setProperty('--car', color);
     b.setAttribute('aria-label', 'Car color ' + ['red', 'blue', 'yellow', 'green', 'purple', 'pink'][CAR_COLORS.indexOf(color)]);
   });
+
+  const vehicles = Object.keys(VEHICLES), showVehicle = () => {
+    $('vehicle-type').textContent = VEHICLES[settings.vehicle].title;
+    $('vehicle-brand').textContent = VEHICLES[settings.vehicle].brand;
+  };
+  for (const [id, move] of [['vehicle-back', -1], ['vehicle-next', 1]]) {
+    $(id).addEventListener('click', () => {
+      settings.vehicle = vehicles[(vehicles.indexOf(settings.vehicle) + move + vehicles.length) % vehicles.length];
+      store.set('vehicle', settings.vehicle);
+      showVehicle();
+      newRace();
+    });
+  }
+  showVehicle();
 
   document.addEventListener('click', (e) => {
     audio.unlock();

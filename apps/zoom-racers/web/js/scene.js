@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { clamp, mix, wrapAngle, HALF_WIDTH, WALL } from './track.js';
 import { speedOf } from './sim.js';
+import { VEHICLES, buildCar, disposeCar } from './cars.js';
 
 const THEMES = {
   meadow: {
@@ -365,61 +366,6 @@ class World {
   }
 }
 
-/** A chunky toy race car facing +z, 4.3 m long. */
-function buildCar(color) {
-  const car = new THREE.Group(), body = new THREE.Group();
-  car.add(body);
-  const paint = new THREE.MeshPhongMaterial({ color, shininess: 90, specular: 0x555555 });
-  const dark = lambert(0x1d1f2a), glass = new THREE.MeshPhongMaterial({ color: 0x23324a, shininess: 140, specular: 0xaaccee });
-  const white = lambert(0xffffff);
-  // Side view outlines: x is forward, y is up.
-  const extrude = (points, width, bevel, material) => {
-    const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
-    const g = new THREE.ExtrudeGeometry(shape, { depth: width - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2 });
-    g.translate(0, 0, -(width / 2 - bevel));
-    g.rotateY(-Math.PI / 2);
-    const m = new THREE.Mesh(g, material);
-    m.castShadow = true;
-    body.add(m);
-  };
-  const box = (w, h, d, x, y, z, material) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-    m.position.set(x, y, z);
-    m.castShadow = true;
-    body.add(m);
-    return m;
-  };
-  extrude([[-2, 0.38], [2, 0.38], [2.05, 0.6], [1.2, 0.86], [-1.7, 0.98], [-2.05, 0.9]], 1.86, 0.1, paint);
-  extrude([[-1.25, 0.95], [0.85, 0.9], [0.2, 1.42], [-0.75, 1.45]], 1.42, 0.1, glass);
-  extrude([[-0.72, 1.5], [0.14, 1.47], [0.05, 1.56], [-0.62, 1.58]], 1.3, 0.05, paint);
-  const stripe = box(0.42, 0.02, 1.25, 0, 0.98, 1.42, white);
-  stripe.rotation.x = 0.31;
-  box(0.42, 0.02, 0.7, 0, 1.645, -0.28, white);
-  box(1.9, 0.09, 0.5, 0, 1.42, -1.95, paint);
-  for (const x of [-0.65, 0.65]) box(0.1, 0.4, 0.3, x, 1.2, -1.9, dark);
-  box(1.96, 0.14, 0.3, 0, 0.3, 2, dark);
-  const lamp = new THREE.MeshBasicMaterial({ color: 0xfff7d0 });
-  for (const x of [-0.66, 0.66]) box(0.4, 0.16, 0.1, x, 0.64, 2.12, lamp);
-  const brakeLamp = new THREE.MeshBasicMaterial({ color: 0x9c1010 });
-  for (const x of [-0.62, 0.62]) box(0.5, 0.16, 0.08, x, 0.74, -2.15, brakeLamp);
-
-  const tire = new THREE.CylinderGeometry(0.44, 0.44, 0.4, 16).rotateZ(Math.PI / 2);
-  const hub = new THREE.BoxGeometry(0.42, 0.42, 0.13);
-  const wheels = [];
-  for (const [x, z] of [[-0.92, 1.28], [0.92, 1.28], [-0.92, -1.28], [0.92, -1.28]]) {
-    const steer = new THREE.Group(), spin = new THREE.Group();
-    const rubber = new THREE.Mesh(tire, dark);
-    rubber.castShadow = true;
-    spin.add(rubber, new THREE.Mesh(hub, white));
-    steer.position.set(x, 0.44, z);
-    steer.add(spin);
-    car.add(steer);
-    wheels.push({ steer, spin });
-  }
-  car.userData = { body, wheels, brakeLamp };
-  return car;
-}
-
 /** Little tumbling blobs for smoke, dust, flames and confetti. */
 class Particles {
   constructor(scene, size = 160) {
@@ -515,7 +461,26 @@ export class GameView {
     }
   }
 
-  setRace(sim, playerColor) {
+  /** What car paint and glass reflect: this world's sky and ground. */
+  makeReflections(theme) {
+    const scene = new THREE.Scene(), g = new THREE.SphereGeometry(50, 24, 16), p = g.attributes.position, colors = [];
+    const top = new THREE.Color(theme.skyTop), low = new THREE.Color(theme.horizon), ground = new THREE.Color(0x4a4c55);
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i) / 50, c = y < -0.02 ? ground : low.clone().lerp(top, clamp(y * 1.4, 0, 1));
+      colors.push(c.r, c.g, c.b);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
+    scene.add(new THREE.Mesh(g, material));
+    const generator = new THREE.PMREMGenerator(this.renderer);
+    this.reflections?.dispose();
+    this.reflections = generator.fromScene(scene, 0.02);
+    generator.dispose();
+    g.dispose();
+    material.dispose();
+  }
+
+  setRace(sim, playerColor, vehicle) {
     if (this.world?.track !== sim.track) {
       if (this.world) { this.scene.remove(this.world.group); this.world.dispose(); }
       this.world = new World(sim.track, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
@@ -526,12 +491,17 @@ export class GameView {
       this.sun.intensity = t.sunPower;
       this.hemi.color.set(t.sky);
       this.hemi.groundColor.set(t.bounce);
+      this.makeReflections(t);
+      this.carKey = null;
     }
-    if (this.playerColor !== playerColor || !this.cars.length) {
-      this.playerColor = playerColor;
-      for (const c of this.cars) this.scene.remove(c);
-      const rivals = RIVAL_COLORS.filter((c) => c !== playerColor);
-      this.cars = sim.cars.map((_, i) => buildCar(i ? rivals[i - 1] : playerColor));
+    const key = playerColor + vehicle;
+    if (this.carKey !== key) {
+      this.carKey = key;
+      for (const c of this.cars) { this.scene.remove(c); disposeCar(c); }
+      const paints = RIVAL_COLORS.filter((c) => c !== playerColor), types = Object.keys(VEHICLES);
+      // Rivals drive a mix of everything, starting with something other than the player's.
+      const first = types.indexOf(vehicle);
+      this.cars = sim.cars.map((_, i) => buildCar(types[(first + i) % types.length], i ? paints[i - 1] : playerColor, this.reflections.texture));
       this.scene.add(...this.cars);
     }
     this.buildPickups(sim);
@@ -609,7 +579,7 @@ export class GameView {
 
   updateCars(sim, dt, input) {
     sim.cars.forEach((c, i) => {
-      const car = this.cars[i], { body, wheels, brakeLamp } = car.userData, speed = speedOf(c);
+      const car = this.cars[i], { body, wheels, brakeLamp, wheelRadius, rideHeight } = car.userData, speed = speedOf(c);
       car.position.set(c.x, 0.05, c.z);
       car.rotation.y = c.heading;
       const drift = i === 0 && sim.isDrifting ? 1 : 0, follow = Math.min(1, dt * 8);
@@ -618,9 +588,9 @@ export class GameView {
       const pitch = i === 0 && sim.isBoosting ? -0.05 : i === 0 && input?.brake && speed > 3 ? 0.035 : 0;
       body.rotation.x += (pitch - body.rotation.x) * follow;
       body.rotation.y += (-drift * c.steer * 0.22 - body.rotation.y) * follow;
-      body.position.y = Math.sin(this.clock * 31 + i * 2) * 0.006 * Math.min(1, Math.abs(speed) / 10);
+      body.position.y = rideHeight + Math.sin(this.clock * 31 + i * 2) * 0.006 * Math.min(1, Math.abs(speed) / 10);
       wheels.forEach((w, k) => {
-        w.spin.rotation.x += (speed / 0.44) * dt;
+        w.spin.rotation.x += (speed / wheelRadius) * dt;
         if (k < 2) w.steer.rotation.y = -c.steer * 0.42;
       });
       if (i === 0) brakeLamp.color.set(input?.brake ? 0xff2a2a : 0x9c1010);
